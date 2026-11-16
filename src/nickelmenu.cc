@@ -277,41 +277,47 @@ static const char *nm_main_menu_config(int index, const char *option) {
     return nm_global_config_experimental(buf);
 }
 
-// 缓存主菜单按钮的正常态与激活态图标路径
 static QString nm_main_button_icon_normal;
 static QString nm_main_button_icon_active;
 
-static void main_nav_button_configure(MainNavButton *btn, const char *label, const char *icon, const char *icon_fallback, const char *icon_active, const char *icon_active_fallback, QString *out_normal = nullptr, QString *out_active = nullptr) {
+static void main_nav_button_configure(MainNavButton *btn, const char *label, const char *icon, const char *icon_fallback, const char *icon_active, const char *icon_active_fallback, QString *out_icon_normal = nullptr, QString *out_icon_active = nullptr) {
     if (label) {
         MainNavButton_setText(btn, label);
     }
 
     if (icon || icon_fallback) {
+        QString temp_path = out_icon_normal ? QStringLiteral("/tmp/nm_menu.png") : QStringLiteral("/tmp/nm_menu_tmp.png");
         QString pixmap = nm_menu_pixmap(
             icon,
-            "/tmp/nm_menu.png",
+            temp_path.toUtf8().constData(),
             icon_fallback
         );
         if (!pixmap.isEmpty()) {
             MainNavButton_setPixmap(btn, pixmap);
-            if (out_normal) {
-                *out_normal = pixmap;
+            if (out_icon_normal) {
+                *out_icon_normal = pixmap;
             }
         }
     }
 
     if (icon_active || icon_active_fallback) {
-        // 使用独立的临时文件名，避免覆盖 normal 图标
+        QString temp_path = out_icon_active ? QStringLiteral("/tmp/nm_menu_active.png") : QStringLiteral("/tmp/nm_menu_tmp.png");
         QString pixmap = nm_menu_pixmap(
             icon_active,
-            "/tmp/nm_menu_active.png",
+            temp_path.toUtf8().constData(),
             icon_active_fallback
         );
         if (!pixmap.isEmpty()) {
             MainNavButton_setActivePixmap(btn, pixmap);
-            if (out_active) {
-                *out_active = pixmap;
+            if (out_icon_active) {
+                *out_icon_active = pixmap;
             }
+        }
+    }
+
+    if (!out_icon_normal && !out_icon_active) {
+        if (icon || icon_fallback || icon_active || icon_active_fallback) {
+            QFile::remove(QStringLiteral("/tmp/nm_menu_tmp.png"));
         }
     }
 }
@@ -429,6 +435,9 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook2(MainNavVie
 
             NM_LOG("adding item '%s'...", it->lbl);
 
+            // based on _ZN23SelectionMenuController18createMenuTextItemEP7QWidgetRK7QString
+            // (also see _ZN28AbstractNickelMenuController18createMenuTextItemEP5QMenuRK7QStringbbS4_, which seems to do the gestures itself instead of calling registerForTapGestures)
+
             MenuTextItem *mti = reinterpret_cast<MenuTextItem*>(calloc(1, 256)); // about 3x larger than the 15505 size (92)
             if (!it) {
                 NM_LOG("failed to allocate memory for config item");
@@ -439,7 +448,9 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook2(MainNavVie
 
             MenuTextItem_MenuTextItem(mti, menu, false, true);
             MenuTextItem_setText(mti, QString::fromUtf8(it->lbl));
-            MenuTextItem_registerForTapGestures(mti);
+            MenuTextItem_registerForTapGestures(mti); // this only makes the MenuTextItem::tapped signal connect so it highlights on tap, doesn't apply to the QAction::triggered below (which needs another GestureReceiver somewhere)
+
+            // based on _ZN22AbstractMenuController12createActionEP5QMenuP7QWidgetbbb
 
             QWidgetAction *ac = new QWidgetAction(menu);
             ac->setDefaultWidget(mti);
@@ -452,6 +463,9 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook2(MainNavVie
             if (i != items_n-1)
                 menu->addSeparator();
 
+            // shim so we don't need to deal with GestureReceiver directly like _ZN28AbstractNickelMenuController18createMenuTextItemEP5QMenuRK7QStringbbS4_ does
+            // (similar to _ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc)
+
             if (!QWidget::connect(mti, SIGNAL(tapped(bool)), ac, SIGNAL(triggered()))) {
                 NM_LOG("could not handle touch events for menu item (connection of SIGNAL(tapped(bool)) on MenuTextItem to SIGNAL(triggered()) on QWidgetAction failed)");
                 menu->deleteLater();
@@ -459,29 +473,28 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook2(MainNavVie
                 return;
             }
 
+            // event handler
+
             QObject::connect(ac, &QAction::triggered, [it](bool) {
                 NM_LOG("item '%s' pressed...", it->lbl);
                 nm_menu_item_do(it, NULL, NULL);
                 NM_LOG("done");
-            });
+            }); // note: we're capturing by value, i.e. the pointer to the global variable, rather then the stack variable, so this is safe
         }
 
         NM_LOG("showing menu");
 
-        // 1. 当菜单弹出时，将按钮图标即时切换为激活态高亮图标
-        if (!nm_main_button_icon_active.isEmpty()) {
+        if (!nm_main_button_icon_active.isEmpty() && MainNavButton_setPixmap) {
             MainNavButton_setPixmap(btn, nm_main_button_icon_active);
             btn->update();
         }
 
-        // 2. 当菜单收起或关闭时，将按钮图标无缝还原为默认普通图标
-        QWidget::connect(menu, &QMenu::aboutToHide, [btn]() {
-            if (!nm_main_button_icon_normal.isEmpty()) {
+        QWidget::connect(menu, &QMenu::aboutToHide, [btn] {
+            if (!nm_main_button_icon_normal.isEmpty() && MainNavButton_setPixmap) {
                 MainNavButton_setPixmap(btn, nm_main_button_icon_normal);
                 btn->update();
             }
         });
-
         QWidget::connect(menu, &QMenu::aboutToHide, menu, &QWidget::deleteLater);
 
         menu->ensurePolished();
@@ -511,22 +524,24 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
     NM_LOG("hook3: %p %p %p %s", _this, smv, mti, slot);
     SelectionMenuController_addMenuItem(_this, smv, mti, slot);
 
+    // don't list the search in book one (for parental controls) here so we don't mask bugs in this logic
     if (!SelectionMenuView_addMenuItem || !SelectionMenuController_lookupWikipedia || !(SelectionMenuController_lookupWeb || (SelectionMenuController_lookupGoogle && SelectionMenuController_lookupBaidu))) {
         NM_LOG("could not find required SelectionMenuView and SelectionMenuController symbols for adding selection menu items");
         ConfirmationDialogFactory_showOKDialog(QLatin1String("NickelMenu"), QLatin1String("Could not find required SelectionMenuView and SelectionMenuController symbols for adding selection menu items (this is a bug)."));
         return;
     }
 
+    // this is important for another reason other than positioning: it only displays if Volume::canSearch()
     nm_menu_location_t loc;
-    if (!strcmp(slot, "1showSearchOptions()"))
+    if (!strcmp(slot, "1showSearchOptions()")) //libnickel 4.20.14622 * _ZN23SelectionMenuController17showSearchOptionsEv
         loc = NM_MENU_LOCATION(selection);
-    else if (!strcmp(slot, "1onSearchInBook()"))
-        loc = NM_MENU_LOCATION(selection);
-    else if (!strcmp(slot, "2lookupWeb()"))
+    else if (!strcmp(slot, "1onSearchInBook()")) //libnickel 4.20.14601 * _ZN23SelectionMenuController14onSearchInBookEv
+        loc = NM_MENU_LOCATION(selection); // this one is shown instead if parental controls are enabled
+    else if (!strcmp(slot, "2lookupWeb()")) //libnickel 4.20.14622 4.30.18838 _ZN23SelectionMenuController9lookupWebEv
         loc = NM_MENU_LOCATION(selection_search);
-    else if (!strcmp(slot, "2lookupGoogle()"))
+    else if (!strcmp(slot, "2lookupGoogle()")) //libnickel 4.31.19086 * _ZN23SelectionMenuController12lookupGoogleEv
         loc = NM_MENU_LOCATION(selection_search);
-    else if (!strcmp(slot, "2lookupBaidu()"))
+    else if (!strcmp(slot, "2lookupBaidu()")) //libnickel 4.31.19086 * _ZN23SelectionMenuController11lookupBaiduEv
         loc = NM_MENU_LOCATION(selection_search);
     else
         return;
@@ -555,7 +570,9 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
 
         NM_LOG("adding item '%s'...", it->lbl);
 
-        MenuTextItem *mti = reinterpret_cast<MenuTextItem*>(calloc(1, 256));
+        // based on _ZN23SelectionMenuController18createMenuTextItemEP7QWidgetRK7QString
+
+        MenuTextItem *mti = reinterpret_cast<MenuTextItem*>(calloc(1, 256)); // about 3x larger than the 15505 size (92)
         if (!it) {
             NM_LOG("failed to allocate memory for config item");
             return;
@@ -565,7 +582,9 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
         MenuTextItem_setText(mti, QString::fromUtf8(it->lbl));
         MenuTextItem_registerForTapGestures(mti);
 
-        QPushButton *sh = new QPushButton(smv);
+        // based on _ZN23SelectionMenuController18setupSearchOptionsEb and _ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc, plus some custom stuff for better compatibility
+
+        QPushButton *sh = new QPushButton(smv); // HACK: we use a QPushButton as an adaptor so we can connect an old-style signal with the new-style connect without needing a custom QObject
         if (!QWidget::connect(mti, SIGNAL(tapped(bool)), sh, SIGNAL(pressed()))) {
             NM_LOG("Failed to connect SIGNAL(tapped(bool)) on MenuTextItem to SIGNAL(pressed()) on the QPushButton shim, cannot add custom selection menu item.");
             return;
@@ -574,7 +593,7 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
 
         QObject::connect(sh, &QPushButton::pressed, [_this, it]() {
             NM_LOG("item '%s' pressed...", it->lbl);
-            _nm_menu_hook4_item(it);
+            _nm_menu_hook4_item(it); // this is safe since it is a pointer captured by value
             NM_LOG("triggering lookupWikipedia() slot");
             SelectionMenuController_lookupWikipedia(_this);
         });
@@ -591,7 +610,7 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
     nm_selmenu_argtransform_data_t *d = (nm_selmenu_argtransform_data_t*)(data);
 
     QString src = QString::fromUtf8(arg), res;
-    QRegularExpression re = QRegularExpression("\\{([1])\\|([aAfnsSuwx]*)\\|([\"$%]*)\\}");
+    QRegularExpression re = QRegularExpression("\{([1])\|([aAfnsSuwx]*)\|(["$%]*)\}");
 
     for (QStringRef x = src.midRef(0); x.length() > 0;) {
         QRegularExpressionMatch m = re.match(x.toString());
@@ -614,13 +633,13 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
             switch (m.capturedRef(2).at(k).toLatin1()) {
             case 'a': tmp = tmp.toLower(); break;
             case 'A': tmp = tmp.toUpper(); break;
-            case 'f': tmp = tmp.split(QRegularExpression("\\s")).first(); break;
+            case 'f': tmp = tmp.split(QRegularExpression("\s")).first(); break;
             case 'n': tmp = tmp.remove(QRegularExpression("[^0-9a-zA-Z]")); break;
             case 's': tmp = tmp.trimmed(); break;
             case 'S': tmp = tmp.simplified(); break;
             case 'u': if (tmp.length() == 0) { nm_err_set("argtransform: empty substitution result for %s", qPrintable(m.capturedRef(0).toString())); return NULL; }; break;
-            case 'w': tmp = tmp.remove(QRegularExpression("\\s")); break;
-            case 'x': tmp = tmp.replace(QRegularExpression("\\s"), "_"); break;
+            case 'w': tmp = tmp.remove(QRegularExpression("\s")); break;
+            case 'x': tmp = tmp.replace(QRegularExpression("\s"), "_"); break;
             }
         }
 
@@ -628,16 +647,18 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
             switch (m.capturedRef(3).at(k).toLatin1()) {
             case '"':
                 tmp = tmp
-                    .replace("\"", "\\\"")
-                    .replace("\n", "\\n")
-                    .replace("\b", "\\b")
-                    .replace("\t", "\\t")
-                    .replace("\f", "\\f")
-                    .replace("\r", "\\r")
-                    .replace("\\", "\\\\");
+                    .replace(""", "\"")
+                    .replace("
+", "\n")
+                    .replace("", "\b")
+                    .replace("	", "\t")
+                    .replace("", "\f")
+                    .replace("
+", "\r")
+                    .replace("\", "\\");
                 break;
             case '$':
-                tmp = tmp.replace("'", "'\"'\"'");
+                tmp = tmp.replace("'", "'"'"'");
                 break;
             case '%':
                 tmp = QUrl::toPercentEncoding(tmp);
@@ -670,7 +691,7 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook4(WebSearchM
     nm_selmenu_argtransform_data_t data = (nm_selmenu_argtransform_data_t){
         .selection = selection,
     };
-    nm_menu_item_do(it, _nm_selmenu_argtransform, (void*)(&data));
+    nm_menu_item_do(it, _nm_selmenu_argtransform, (void*)(&data)); // this is safe since data will not be used after this returns
     NM_LOG("done");
 }
 
@@ -680,7 +701,7 @@ void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at) {
     int rev_o = menu->property("nm_config_rev").toInt();
 
     NM_LOG("checking for config updates (current revision: %d)", rev_o);
-    int rev_n = nm_global_config_update();
+    int rev_n = nm_global_config_update(); // if there was an error it will be returned as a menu item anyways (and updated will be true)
     NM_LOG("new revision = %d%s", rev_n, rev_n == rev_o ? "" : " (changed)");
 
     NM_LOG("checking for existing items added by nm");
@@ -688,7 +709,7 @@ void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at) {
     for (auto action : menu->actions()) {
         if (action->property("nm_action") == true) {
             if (rev_o == rev_n)
-                return;
+                return; // already added items, menu is up to date
             menu->removeAction(action);
             delete action;
         }
@@ -714,6 +735,11 @@ void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at) {
         return;
     }
 
+    // if it segfaults in createMenuTextItem, it's likely because
+    // AbstractNickelMenuController is invalid, which shouldn't happen while the
+    // menu which we added the signal from still can be shown... (but
+    // theoretically, it's possible)
+
     for (size_t i = 0; i < items_n; i++) {
         nm_menu_item_t *it = items[i];
         if (it->loc != loc)
@@ -728,7 +754,7 @@ void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at) {
             NM_LOG("item '%s' pressed...", it->lbl);
             nm_menu_item_do(it, NULL, NULL);
             NM_LOG("done");
-        });
+        }); // note: we're capturing by value, i.e. the pointer to the global variable, rather then the stack variable, so this is safe
     }
 
     NM_LOG("updating config revision property");
@@ -831,13 +857,15 @@ QAction *AbstractNickelMenuController_createAction_before(QAction *before, nm_me
     }
 
     if (close) {
+        // we can't use the signal which createAction can create, as it gets lost when moving the item
         QWidget::connect(action, &QAction::triggered, [=](bool){ menu->hide(); });
     }
 
     if (separator) {
+        // if it's the main menu, we generally want to use a custom separator
         QAction *sep;
         if (loc == NM_MENU_LOCATION(main) && LightMenuSeparator_LightMenuSeparator && BoldMenuSeparator_BoldMenuSeparator) {
-            sep = reinterpret_cast<QAction*>(calloc(1, 32));
+            sep = reinterpret_cast<QAction*>(calloc(1, 32)); // it's actually 8 as of 14622, but better to be safe
             (last_in_group
                 ? BoldMenuSeparator_BoldMenuSeparator
                 : LightMenuSeparator_LightMenuSeparator
