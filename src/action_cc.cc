@@ -1004,6 +1004,15 @@ NM_ACTION_(nickel_bluetooth) {
 }
 
 NM_ACTION_(nickel_screenshot) {
+    // Toggle the "Screenshots" feature so the power button is used as the
+    // screenshot key, instead of taking a screenshot immediately.
+    if (!*arg || !strcmp(arg, "toggle"))
+        return nm_action_nickel_setting("toggle:screenshots");
+    else if (!strcmp(arg, "enable"))
+        return nm_action_nickel_setting("enable:screenshots");
+    else if (!strcmp(arg, "disable"))
+        return nm_action_nickel_setting("disable:screenshots");
+
     enum SCREENSHOT_ACTION {
         CAPTURE = 0b00001,
     };
@@ -1011,7 +1020,7 @@ NM_ACTION_(nickel_screenshot) {
     int action = 0;
     if (!strcmp(arg, "capture")) action |= CAPTURE;
     else
-        NM_ERR_RET(nullptr, "unknown nickel_screenshot action '%s'", arg);
+        NM_ERR_RET(nullptr, "unknown nickel_screenshot action '%s' (expected 'toggle', 'enable', 'disable', or 'capture')", arg);
 
     QObject* app = nullptr;
     QKeyEvent* press = nullptr;

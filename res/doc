@@ -66,7 +66,7 @@
 #                   nickel_open        - opens a view
 #                   nickel_wifi        - controls wifi (note: it doesn't wait for it to connect or disconnect, neither does it check for success)
 #                   nickel_bluetooth   - controls bluetooth
-#                   nickel_screenshot  - take screenshot (without having to turn on the "nickel_setting:screenshots" setting)
+#                   nickel_screenshot  - controls the screenshot feature (when enabled, the power button is used as the screenshot key)
 #                   nickel_orientation - controls screen orientation
 #                                        (devices without an orientation sensor may need to use the kobopatch patch "Allow rotation on all devices" or set [DeveloperSettings] ForceAllowLandscape=true)
 #                                        (devices with an orientation sensor don't need to do anything, but can set the config setting to make this work on all views)
@@ -158,7 +158,11 @@
 #                                          check    (4.34.20097+)
 #                                          scan     (4.34.20097+)
 #                   nickel_screenshot  - one of:
-#                                          capture               - Capture screenshot directly
+#                                          toggle                - toggles screenshots with the power button (default)
+#                                                                  while enabled, the power button takes a screenshot instead of sleeping
+#                                          enable                - enables screenshots with the power button
+#                                          disable               - disables screenshots with the power button
+#                                          capture               - takes a screenshot immediately (without changing the setting)
 #
 #   chain_success:<action>:<arg>
 #   chain_failure:<action>:<arg>
@@ -211,7 +215,7 @@
 #                  enabled          - controls enablement of the NickelMenu button on 4.23.15505+
 #                  label            - sets the label used for the NickelMenu button on 4.23.15505+
 #                  icon             - sets the icon used for the NickelMenu button on 4.23.15505+
-#                  icon_active      - sets the active icon used for the NickelMenu button on 4.23.15505+
+#                  icon_active      - sets the icon used when the button is active (the NickelMenu button is active while its menu is open)
 #
 #     <val>  the option value:
 #              (..)_enabled     -> 0 or 1
@@ -229,6 +233,7 @@
 #   menu_item :main    :Plato              :kfmon              :plato.png
 #   generator :main    :kfmon
 #   menu_item :reader  :Invert Screen      :nickel_setting     :toggle :invert
+#   menu_item :main    :Screenshots        :nickel_screenshot  :toggle
 #   menu_item :reader  :Invert Orientation :nickel_orientation :invert
 #   menu_item :main    :IP Address         :cmd_output         :500:/sbin/ifconfig | /usr/bin/awk '/inet addr/{print substr($2,6)}'
 #   menu_item :main    :Telnet             :cmd_spawn          :quiet:/bin/mount -t devpts | /bin/grep -q /dev/pts || { /bin/mkdir -p /dev/pts && /bin/mount -t devpts devpts /dev/pts; }

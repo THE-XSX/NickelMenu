@@ -70,6 +70,7 @@ void (*MainNavView_MainNavView)(MainNavView*, QWidget* parent);
 void (*MainNavButton_MainNavButton)(MainNavButton*, QWidget* parent);
 void (*MainNavButton_setPixmap)(MainNavButton*, QString const& pixmapName);
 void (*MainNavButton_setActivePixmap)(MainNavButton*, QString const& pixmapName);
+void (*MainNavButton_setActive)(MainNavButton*, bool active);
 void (*MainNavButton_setText)(MainNavButton*, QString const& text);
 void (*MainNavButton_tapped)(MainNavButton*); // signal
 
@@ -136,6 +137,7 @@ static struct nh_dlsym NickelMenuDlsym[] = {
     {.name = "_ZN13MainNavButtonC1EP7QWidget",                       .out = nh_symoutptr(MainNavButton_MainNavButton),         .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButtonC1EP7QWidget
     {.name = "_ZN13MainNavButton9setPixmapERK7QString",              .out = nh_symoutptr(MainNavButton_setPixmap),             .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButton9setPixmapERK7QString
     {.name = "_ZN13MainNavButton15setActivePixmapERK7QString",       .out = nh_symoutptr(MainNavButton_setActivePixmap),       .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButton15setActivePixmapERK7QString
+    {.name = "_ZN13MainNavButton9setActiveEb",                       .out = nh_symoutptr(MainNavButton_setActive),             .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButton9setActiveEb
     {.name = "_ZN13MainNavButton7setTextERK7QString",                .out = nh_symoutptr(MainNavButton_setText),               .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButton7setTextERK7QString
     {.name = "_ZN13MainNavButton6tappedEv",                          .out = nh_symoutptr(MainNavButton_tapped),                .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN13MainNavButton6tappedEv
     {.name = "_ZN15NickelTouchMenuC2EP7QWidget18DecorationPosition", .out = nh_symoutptr(NickelTouchMenu_NickelTouchMenu),     .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN15NickelTouchMenuC2EP7QWidget18DecorationPosition
@@ -279,6 +281,25 @@ static const char *nm_main_menu_config(int index, const char *option) {
 
 static QString nm_main_button_icon_normal;
 static QString nm_main_button_icon_active;
+
+static void main_nav_button_set_icon(MainNavButton *btn, const QString &icon) {
+    if (icon.isEmpty() || !MainNavButton_setPixmap)
+        return;
+    MainNavButton_setPixmap(btn, icon);
+    btn->update();
+}
+
+static void main_nav_button_set_active(MainNavButton *btn, bool active) {
+    if (MainNavButton_setActive) {
+        MainNavButton_setActive(btn, active);
+        btn->update();
+        return;
+    }
+
+    // Fallback for firmware without MainNavButton::setActive: swap the
+    // displayed pixmap directly.
+    main_nav_button_set_icon(btn, active ? nm_main_button_icon_active : nm_main_button_icon_normal);
+}
 
 static void main_nav_button_configure(MainNavButton *btn, const char *label, const char *icon, const char *icon_fallback, const char *icon_active, const char *icon_active_fallback, QString *out_icon_normal = nullptr, QString *out_icon_active = nullptr) {
     if (label) {
@@ -484,16 +505,15 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook2(MainNavVie
 
         NM_LOG("showing menu");
 
-        if (!nm_main_button_icon_active.isEmpty() && MainNavButton_setPixmap) {
-            MainNavButton_setPixmap(btn, nm_main_button_icon_active);
-            btn->update();
-        }
-
+        // Show the active icon while the menu is open, then restore the
+        // normal icon when it closes.
+        QWidget::connect(menu, &QMenu::aboutToShow, [btn] {
+            NM_LOG("switching main menu button to active icon");
+            main_nav_button_set_active(btn, true);
+        });
         QWidget::connect(menu, &QMenu::aboutToHide, [btn] {
-            if (!nm_main_button_icon_normal.isEmpty() && MainNavButton_setPixmap) {
-                MainNavButton_setPixmap(btn, nm_main_button_icon_normal);
-                btn->update();
-            }
+            NM_LOG("restoring main menu button icon");
+            main_nav_button_set_active(btn, false);
         });
         QWidget::connect(menu, &QMenu::aboutToHide, menu, &QWidget::deleteLater);
 
@@ -610,7 +630,7 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
     nm_selmenu_argtransform_data_t *d = (nm_selmenu_argtransform_data_t*)(data);
 
     QString src = QString::fromUtf8(arg), res;
-    QRegularExpression re = QRegularExpression("\{([1])\|([aAfnsSuwx]*)\|(["$%]*)\}");
+    QRegularExpression re = QRegularExpression("\\{([1])\\|([aAfnsSuwx]*)\\|([\"$%]*)\\}");
 
     for (QStringRef x = src.midRef(0); x.length() > 0;) {
         QRegularExpressionMatch m = re.match(x.toString());
@@ -633,13 +653,13 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
             switch (m.capturedRef(2).at(k).toLatin1()) {
             case 'a': tmp = tmp.toLower(); break;
             case 'A': tmp = tmp.toUpper(); break;
-            case 'f': tmp = tmp.split(QRegularExpression("\s")).first(); break;
+            case 'f': tmp = tmp.split(QRegularExpression("\\s")).first(); break;
             case 'n': tmp = tmp.remove(QRegularExpression("[^0-9a-zA-Z]")); break;
             case 's': tmp = tmp.trimmed(); break;
             case 'S': tmp = tmp.simplified(); break;
             case 'u': if (tmp.length() == 0) { nm_err_set("argtransform: empty substitution result for %s", qPrintable(m.capturedRef(0).toString())); return NULL; }; break;
-            case 'w': tmp = tmp.remove(QRegularExpression("\s")); break;
-            case 'x': tmp = tmp.replace(QRegularExpression("\s"), "_"); break;
+            case 'w': tmp = tmp.remove(QRegularExpression("\\s")); break;
+            case 'x': tmp = tmp.replace(QRegularExpression("\\s"), "_"); break;
             }
         }
 
@@ -647,18 +667,16 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
             switch (m.capturedRef(3).at(k).toLatin1()) {
             case '"':
                 tmp = tmp
-                    .replace(""", "\"")
-                    .replace("
-", "\n")
-                    .replace("", "\b")
-                    .replace("	", "\t")
-                    .replace("", "\f")
-                    .replace("
-", "\r")
-                    .replace("\", "\\");
+                    .replace("\"", "\\\"")
+                    .replace("\n", "\\n")
+                    .replace("\b", "\\b")
+                    .replace("\t", "\\t")
+                    .replace("\f", "\\f")
+                    .replace("\r", "\\r")
+                    .replace("\\", "\\\\");
                 break;
             case '$':
-                tmp = tmp.replace("'", "'"'"'");
+                tmp = tmp.replace("'", "'\"'\"'");
                 break;
             case '%':
                 tmp = QUrl::toPercentEncoding(tmp);
