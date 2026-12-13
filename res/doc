@@ -162,7 +162,7 @@
 #                                                                  while enabled, the power button takes a screenshot instead of sleeping
 #                                          enable                - enables screenshots with the power button
 #                                          disable               - disables screenshots with the power button
-#                                          capture               - takes a screenshot immediately (without changing the setting)
+#                                        (the old "capture" value is treated as "toggle" for compatibility)
 #
 #   chain_success:<action>:<arg>
 #   chain_failure:<action>:<arg>
