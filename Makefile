@@ -26,6 +26,9 @@ endif
 
 override CPPFLAGS += -DNM_CONFIG_DIR='"$(NM_CONFIG_DIR)"' -DNM_CONFIG_DIR_DISP='"$(patsubst /mnt/onboard/%,KOBOeReader/%,$(NM_CONFIG_DIR))"'
 
+override ADDS_FILES := $(sort $(shell test -d .adds && find .adds -type f))
+override KOBOROOT += $(foreach f,$(ADDS_FILES),$(f):/mnt/onboard/$(f))
+
 override GENERATED += outputs/KoboRoot.tgz
 override GITIGNORE += /outputs/
 
@@ -33,4 +36,4 @@ include NickelHook/NickelHook.mk
 
 koboroot:
 	mkdir -p outputs
-	tar cvzf outputs/KoboRoot.tgz --show-transformed --owner=root --group=root --mode="u=rwX,go=rX" $(foreach file,$(KOBOROOT),--transform="s,$(word 1,$(subst :, ,$(file))),.$(word 2,$(subst :, ,$(file))),") $(foreach file,$(KOBOROOT),$(word 1,$(subst :, ,$(file))))
+	tar cvzf outputs/KoboRoot.tgz --show-transformed --owner=root --group=root --mode="u=rwX,go=rX" $(foreach file,$(KOBOROOT),--transform="s,^$(subst .,\.,$(word 1,$(subst :, ,$(file))))\$$,.$(word 2,$(subst :, ,$(file))),") $(foreach file,$(KOBOROOT),$(word 1,$(subst :, ,$(file))))
