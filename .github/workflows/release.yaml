@@ -34,7 +34,7 @@ jobs:
       uses: actions/attest-build-provenance@v3
       with:
         subject-path: |
-          KoboRoot.tgz
+          outputs/KoboRoot.tgz
     - name: Create draft release
       uses: actions/github-script@v8
       id: draft_release
@@ -60,5 +60,5 @@ jobs:
             repo: context.repo.repo,
             release_id: '${{steps.draft_release.outputs.id}}',
             name: 'KoboRoot.tgz',
-            data: await readFile(`KoboRoot.tgz`),
+            data: await readFile(`outputs/KoboRoot.tgz`),
           })

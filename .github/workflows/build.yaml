@@ -23,4 +23,4 @@ jobs:
       uses: actions/upload-artifact@v5
       with:
         name: NickelMenu
-        path: KoboRoot.tgz
+        path: outputs/KoboRoot.tgz

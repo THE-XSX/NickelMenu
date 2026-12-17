@@ -8,6 +8,7 @@
 .cache/
 compile_commands.json
 /KoboRoot.tgz
+/outputs/
 /src/libnm.so
 /src/action.o
 /src/action_c.o

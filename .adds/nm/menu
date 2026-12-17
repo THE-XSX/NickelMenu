@@ -1,0 +1,91 @@
+# ============================================================
+# :main - 主菜单
+# ============================================================
+
+## 阅读器应用
+menu_item :main :KOReader阅读器 :cmd_spawn :quiet:exec /mnt/onboard/.adds/koreader/koreader.sh
+menu_item :main       :素描板             :nickel_extras      :sketch_pad
+
+# 其他阅读器（已注释，需要时取消注释）
+# menu_item :main :Plato阅读器 :cmd_spawn :quiet:exec /mnt/onboard/.adds/plato/plato.sh
+# menu_item :main :Vlasovsoft阅读器 :cmd_spawn :quiet:sh /mnt/onboard/.adds/vlasovsoft/launcher.sh
+# menu_item :main :终极漫画阅读器 :cmd_spawn :quiet:/mnt/onboard/.adds/UltimateMangaReader/ultimatemangareader.sh
+# menu_item :main :Inkbox阅读器 :cmd_spawn :quiet:sh /mnt/onboard/.adds/inkbox/inkbox.sh
+
+## 系统功能
+menu_item : main : 刷新书库 : nickel_misc : rescan_books_full
+menu_item : main : 重启 : power : reboot
+menu_item : main : 浏览器 : nickel_browser : modal
+
+# 截图开关（主菜单也提供）
+# 切换电源键截图模式：开启后按电源键截图而非休眠，再次点击关闭
+menu_item :main :截图开关 :nickel_screenshot :toggle
+
+## 系统信息（已注释）
+# menu_item :main    :导出系统日志        :cmd_spawn          :logread > /mnt/onboard/.adds/syslog.log
+# menu_item :main    :内核版本           :cmd_output         :500:uname -a
+# menu_item :main    :IP地址             :cmd_output         :500:/sbin/ifconfig | /usr/bin/awk '/inet addr/{print substr($2,6)}'
+
+## 网络服务（已注释）
+# menu_item :main    :FTP服务器          :cmd_spawn          :quiet:/usr/bin/pkill -f "^/usr/bin/tcpsvd -E 0.0.0.0 1021" || true && exec /usr/bin/tcpsvd -E 0.0.0.0 1021 /usr/sbin/ftpd -w -t 30 /mnt/onboard
+#   chain_success                        :dbg_toast          :已启动FTP服务器（KOBOeReader分区，端口1021）
+# menu_item :main    :Telnet服务器(切换) :cmd_output         :500:quiet :/usr/bin/pkill -f "^/usr/bin/tcpsvd -E 0.0.0.0 2023"
+#  chain_success:skip:5
+#  chain_failure                      :cmd_spawn          :quiet :/bin/mount -t devpts | /bin/grep -q /dev/pts || { /bin/mkdir -p /dev/pts && /bin/mount -t devpts devpts /dev/pts; }
+#  chain_success                      :cmd_spawn          :quiet :exec /usr/bin/tcpsvd -E 0.0.0.0 2023 /usr/sbin/telnetd -i -l /bin/login
+#  chain_success                      :dbg_toast          :已启动Telnet服务器（端口2023）
+#  chain_failure                      :dbg_toast          :启动Telnet服务器失败
+#   chain_always:skip:-1
+#   chain_success                        :dbg_toast          :已停止Telnet服务器（端口2023）
+
+## 快捷开关（已注释）
+# menu_item : main : wifi开关 : nickel_setting : toggle: force_wifi
+# menu_item : main : 蓝牙开关 : nickel_bluetooth : toggle
+# menu_item : main : 休眠 : power : sleep
+
+## 屏幕方向（已注释）
+# 点击黑白反转命令后需要点击左右旋转命令才能生效(上面的夜间模式只在阅读界面生效，下面的黑白反转是全系统生效 )
+# menu_item :main :黑白反转 :nickel_setting :toggle :invert
+# menu_item :main :正立 :nickel_orientation :portrait
+# menu_item :main :左转 :nickel_orientation :inverted_landscape
+# menu_item :main :右转 :nickel_orientation :landscape
+# menu_item :main :倒立 :nickel_orientation :inverted_portrait
+
+
+# ============================================================
+# :reader - 阅读界面菜单
+# ============================================================
+menu_item :reader     :截图开关              :nickel_screenshot :toggle
+menu_item :reader     :夜间模式            :nickel_setting       :toggle :dark_mode
+
+# 已注释的阅读界面选项
+# menu_item :reader  :反转屏幕           :nickel_setting        :toggle :invert
+# menu_item :reader  :反转方向           :nickel_orientation :invert
+
+
+# ============================================================
+# :library - 书库菜单
+# ============================================================
+menu_item :library :截图开关 :nickel_screenshot :toggle
+
+
+# ============================================================
+# :browser - 浏览器菜单
+# ============================================================
+# 已注释的浏览器选项
+# menu_item :browser :反转屏幕          :nickel_setting     :toggle :invert
+
+
+# ============================================================
+# :selection_search - 划词搜索菜单
+# ============================================================
+# 划词搜索选中文字
+menu_item :selection_search :百度搜索 :nickel_browser :modal:https://www.baidu.com/s?wd={1|S|%}
+
+
+# ============================================================
+# experimental - 主菜单按钮名称与图标（修改后需重启生效）
+# ============================================================
+experimental :menu_main_15505_label       :菜单
+experimental :menu_main_15505_icon        :/mnt/onboard/.adds/nm/icons/feijoa.png
+experimental :menu_main_15505_icon_active :/mnt/onboard/.adds/nm/icons/yuzu.png
